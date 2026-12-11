@@ -75,7 +75,6 @@ class Context:
     root: Path
     pages_by_source: dict[Path, Page]
     warnings: list[str]
-    base: str
     copy_files: set[Path]
 
 
@@ -238,17 +237,13 @@ class TemplateLoader(FileSystemLoader):
         return new_source, filename, uptodate
 
 
-def make_url_for(base: str, output: str) -> Callable[[object], str]:
-    output_dir = posixpath.dirname(output) or "."
-    prefix = base.rstrip("/")
+def make_url_for(output: str) -> Callable[[object], str]:
+    output = posixpath.dirname(output) or "."
 
     def url_for(target: object) -> str:
-        rel = target.output if isinstance(target, (Page, Section)) else str(target)
+        path = target.output if isinstance(target, (Page, Section)) else str(target)
 
-        if base:
-            return f"{prefix}/{quote(rel)}"
-
-        return quote(posixpath.relpath(rel, start=output_dir))
+        return quote(posixpath.relpath(path, start=output))
 
     return url_for
 
@@ -381,7 +376,7 @@ def resolve_url(
 
 
 def rewrite_links(page: Page, ctx: Context) -> None:
-    url_for = make_url_for(ctx.base, page.output)
+    url_for = make_url_for(page.output)
 
     for link in find_all(page.root, Link):
         link.url = resolve_url(link.url, page, ctx, url_for, is_image=False)
@@ -415,7 +410,7 @@ def render_page(
 
     template = env.get_template(template_path.relative_to(ctx.root).as_posix())
 
-    url_for = make_url_for(ctx.base, page.output)
+    url_for = make_url_for(page.output)
 
     styles = [
         url_for(path.relative_to(ctx.root).as_posix())
@@ -471,11 +466,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="output folder (default: output)",
     )
     parser.add_argument(
-        "--base-url",
-        default="",
-        help="prefix for absolute URLs",
-    )
-    parser.add_argument(
         "--clean",
         action="store_true",
         help="delete the output folder before generating",
@@ -520,19 +510,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: output path is not a directory: {output}", file=sys.stderr)
         return 2
 
-    if args.base_url and not (args.base_url.startswith("/") or "://" in args.base_url):
-        print(
-            "error: --base-url must start with / or be an absolute URL",
-            file=sys.stderr,
-        )
-        return 2
-
     if args.clean and output.exists():
         shutil.rmtree(output)
 
     output.mkdir(parents=True, exist_ok=True)
 
-    wen = build_wenmode(unsafe_html=False)
+    wen = build_wenmode(unsafe_html=True)
 
     try:
         result = build_site(source, output, wen)
@@ -550,7 +533,6 @@ def main(argv: list[str] | None = None) -> int:
         root=source,
         pages_by_source=result.pages_by_source,
         warnings=[],
-        base=args.base_url,
         copy_files=set(),
     )
 
