@@ -1,0 +1,23 @@
+[project]
+name = "mdtohtml"
+version = "1.0.0"
+description = "site generator"
+authors = [
+  { name = "mnmun", email = "mnmnmun@proton.me" },
+]
+requires-python = ">=3.12"
+dependencies = [
+  "wenmode==0.15.3",
+  "Jinja2==3.1.6",
+]
+
+[project.scripts]
+mdtohtml = "mdtohtml:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["mdtohtml"]
+

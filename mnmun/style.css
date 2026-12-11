@@ -1,0 +1,37 @@
+body {
+  font-family: sans;
+}
+
+#side-bar {
+  float: left;
+  width: 10em;
+}
+
+article {
+  margin-left: 10em;
+  width: 50em;
+  text-align: justify;
+}
+
+nav ul {
+  list-style: none;
+  padding-left: 0;
+  margin: 0;
+}
+
+header a, nav a {
+  color: inherit;
+}
+
+a {
+  display: inline-block;
+}
+
+a:hover {
+  background-color: #EEEEEE;
+}
+
+#side-bar a.active {
+  color: #1a5fb4;
+  font-weight: 600;
+}

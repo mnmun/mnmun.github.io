@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+    <title>{{ page.title }}</title>
+
+    {% block styles %}
+    {% for style in styles %}
+    <link
+      rel="stylesheet"
+      href="{{ style }}"
+      type="text/css"
+      media="screen, handheld"
+      title="default"
+    />
+    {% endfor %}
+    {% endblock %}
+  </head>
+  <body>
+    <header><h1><a href="{{ url_for(root) }}">{{ root.title }}</a></h1></header>
+
+    <nav id="side-bar">
+      <div>
+        <ul>
+          {% if section.parent %}
+          <li>
+            <a href="{{ url_for(section.parent) }}">
+              ../{{ section.parent.title }}
+            </a>
+          </li>
+          {% endif %}
+
+          {% for p in section.pages %}
+          <li>
+            <a href="{{ url_for(p) }}"{% if p.output == page.output %} class="active" aria-current="page"{% endif %}>{{ p.title }}</a>
+          </li>
+          {% endfor %}
+
+          {% for child in section.subsections %}
+          <li>
+            <a href="{{ url_for(child) }}">{{ child.title }}/</a>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+    </nav>
+
+    <article>{{ content }}</article>
+  </body>
+</html>
+
