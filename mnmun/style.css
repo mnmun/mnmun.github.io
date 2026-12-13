@@ -9,8 +9,21 @@ body {
 
 article {
   margin-left: 10em;
-  width: 50em;
+  width: 60em;
   text-align: justify;
+}
+
+article img {
+  max-width: 100%;
+  height: auto;
+}
+
+article code {
+  padding: 0.2em 0.4em;
+  font-family: Consolas, "Liberation Mono", monospace;
+  font-size: 85%;
+  background-color: #eeeeee;
+  border-radius: 3px;
 }
 
 nav ul {
@@ -28,7 +41,7 @@ a {
 }
 
 a:hover {
-  background-color: #EEEEEE;
+  background-color: #eeeeee;
 }
 
 #side-bar a.active {

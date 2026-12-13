@@ -1,4 +1,4 @@
-Hi, this is my personal website. More like a collection of notes than a blog.
+Hi! This is my personal website. More like a collection of notes than a blog.
 
 <br>
 <br>
@@ -14,7 +14,6 @@ Hi, this is my personal website. More like a collection of notes than a blog.
 <br>
 <br>
 <br>
-
 
 ![](./snoopy.png)
 

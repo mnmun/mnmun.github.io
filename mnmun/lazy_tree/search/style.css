@@ -1,0 +1,14 @@
+article img[src$="bfs_visit_order.png"] {
+  width: 300px;
+  max-width: 100%;
+  height: auto;
+  float: right;
+}
+
+article img[src$="dfs_visit_order.png"] {
+  width: 300px;
+  max-width: 100%;
+  height: auto;
+  float: left;
+}
+
