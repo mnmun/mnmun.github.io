@@ -23,4 +23,4 @@ This section contains notes regarding `lazy_tree`:
 
 ![](./tree.png)
 
-https://github.com/lazy_tree
+https://github.com/mnmun/lazy_tree
