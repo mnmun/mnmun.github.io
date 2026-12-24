@@ -1,4 +1,4 @@
-# `lazy_tree`
+# lazy_tree
 
 `lazy_tree` is a Rust crate that allows you to define trees whose nodes are created asynchronously only when you need to access them, using two callbacks.
 
