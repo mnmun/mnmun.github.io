@@ -65,7 +65,7 @@ services.catch = {
       # GitHub repository: owner/repo
       repository = "mnmun/link";
 
-      # Enable this project for automatic updates (default: true)
+      # Enable this flake.nix input for automatic updates (default: true)
       # enable = true;
     };
 
@@ -74,7 +74,7 @@ services.catch = {
       # GitHub repository: owner/repo
       repository = "mnmun/catch";
 
-      # Enable this project for automatic updates (default: true)
+      # Enable this flake.nix input for automatic updates (default: true)
       # enable = true;
     };
   };
