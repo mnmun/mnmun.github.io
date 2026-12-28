@@ -192,7 +192,6 @@ It is important to prevent concurrent configuration updates: suppose inputs `A` 
 To avoid this, both scripts use an exclusive `flock` lock on `/run/<runtimeDirName>/catch.lock`. The lock is taken in the `catch-deploy` bash script and in `catch-rebuild` (described later):
 
 ```bash
-mkdir -p "$(dirname "$LOCK_FILE")"
 exec 9>"$LOCK_FILE"
 flock 9
 ```
