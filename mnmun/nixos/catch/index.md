@@ -52,7 +52,7 @@ GitHub sends a signed webhook after a successful workflow run on the `main` bran
 
 `catch-deploy.service` updates `flake.lock` to the latest successful CI commit from the GitHub API for an input from the queue and runs `nixos-rebuild switch`. On success, `flake.lock` is committed, and on failure it is restored from HEAD.
 
-### Projects
+### Inputs
 
 With this configuration, `catch` updates both itself and `link`:
 
