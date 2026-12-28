@@ -2,7 +2,9 @@
 
 ![](./handle_with_care.png)
 
-This is a note about the `catch` NixOS module, which automates delivery from GitHub and deployment of `flake.nix`-based projects on NixOS. I hope this note will help you better understand the module design and, if necessary, change it to suit your needs.
+This is a note about the `catch` NixOS module, which automates delivery from GitHub and deployment of `flake.nix`-based projects on NixOS. The `catch` relies on **systemd** for process supervision, path-triggered queue activation, and runtime directory setup. It **will not work** on non-systemd systems or standalone Nix installations outside NixOS.
+
+I hope this note will help you better understand the module design and, if necessary, change it to suit your needs.
 
 For setup instructions see the [repository](https://github.com/mnmun/catch).
 
@@ -18,69 +20,76 @@ Delivery to the VPS is also simple: the NixOS configuration on the server is a f
 
 What was missing is a signal telling the VPS that a new version is ready. I chose GitHub webhooks over polling the GitHub API: a webhook arrives immediately, and I do not need an extra service permanently querying GitHub. The webhook should be sent only after a successful workflow run on `main`. However, when using a webhook, there is a risk of out-of-order delivery, so the VPS should ask the GitHub API for the latest commit that passed CI.
 
-Finally, `flake.lock` in the local Git repository (`services.catch.nixosRepo`) must be clean when a deploy starts, so the worker can safely commit it on success and restore it from HEAD on failure.
+Finally, `flake.lock` in the local git repository must be clean when a deploy starts, so the worker can safely commit it on success and restore it from HEAD on failure.
 
 ## Architecture at a glance
 
-The flow looks like this:
+![](./bulb.png)
 
-```text
-GitHub (webhook after successful workflow run)
-  │
-  V
-Caddy (reverse proxy for POST https://<domain>/ ─> 127.0.0.1:<port>/deploy)
-  │
-  V
-webhook.service ─> catch-trigger ─> pending/<project> (creates marker per updating project)
-  │
-  V
-catch-deploy.path ─> catch-deploy.service (acquires exclusive flock to prevent parallel updates)
-  │
-  V
-processing/<project> ─> GitHub API (resolves SHA of the latest successful push workflow run on the main branch)
-  │
-  V
-nix flake lock --override-input ─> nixos-rebuild switch
-  │
-  V
-git commit flake.lock ─> remove marker
-```
+### Flow
 
-Projects are declared in `services.catch.projects`:
+#### I
+
+GitHub sends a signed webhook after a successful workflow run on the `main` branch in a configured repository to the specified domain.
+
+#### II
+
+[`Caddy`](https://caddyserver.com/) terminates TLS and forwards `POST /` from `<domain>/` to the local [`webhook`](https://github.com/adnanh/webhook) server at `127.0.0.1:<port>/deploy`.
+
+#### III
+
+`webhook.service` verifies the webhook and runs the `catch-trigger` bash-script, passing the repository name from the payload.
+
+#### IV
+
+`catch-trigger` maps the repository name to a configured `flake.nix` input name and puts it in the queue.
+
+#### V
+
+`catch-deploy.path` watches the queue and starts `catch-deploy.service` when it becomes non-empty.
+
+#### VI
+
+`catch-deploy.service` updates `flake.lock` to the latest successful CI commit from the GitHub API for an input from the queue and runs `nixos-rebuild switch`. On success, `flake.lock` is committed, and on failure it is restored from HEAD.
+
+### Projects
+
+With this configuration, `catch` updates both itself and `link`:
 
 ```nix
-services.catch.projects = {
-  # Name of the root input in flake.nix
-  catch = {
-    enable = true;
-    # GitHub repository
-    repository = "mnmun/catch";
-  };
+services.catch = {
+  # flake.nix inputs that can be updated using the service
+  inputs = {
+    # Name in flake.nix inputs
+    link = {
+      # GitHub repository: owner/repo
+      repository = "mnmun/link";
 
-  link = {
-    enable = true;
-    repository = "mnmun/link";
+      # Enable this project for automatic updates (default: true)
+      # enable = true;
+    };
+
+    # Name in flake.nix inputs
+    catch = {
+      # GitHub repository: owner/repo
+      repository = "mnmun/catch";
+
+      # Enable this project for automatic updates (default: true)
+      # enable = true;
+    };
   };
 };
 ```
 
-With this configuration, `catch` updates both itself and `link`. The key of each entry must match the name of the corresponding root input in `flake.nix`. Enabled projects are rendered into a flat `projects.json` mapping project names to `owner/repo` strings. `catch-trigger` looks up the `owner/repo` from the webhook in this file to find the corresponding flake input name.
+The key of each entry must match the name of the corresponding root input in `flake.nix`.
 
 ## Key decisions
 
-### Why webhooks instead of polling?
+![](./question.png)
 
-A webhook gives minimal delay between a successful CI run and the deploy, and requires no background poller. The trade-off is that the receiver has to be reachable from the internet, authenticate incoming requests, and tolerate duplicate or out-of-order deliveries. The rest of the design is largely about handling those three things.
+### Why [`webhook`](https://github.com/adnanh/webhook)?
 
-### Why resolve the SHA from the GitHub API instead of trusting the payload?
-
-Webhook delivery order is not guaranteed. For example, if I deployed `workflow_run.head_sha` from the payload, a delayed webhook for an older successful run could overwrite a newer commit that was already deployed.
-
-So the webhook passes only `repository.full_name` to `catch-trigger`; the marker it writes to the queue carries no commit at all. The target SHA is resolved at deploy time by `catch-deploy` via `GET /repos/$repo/actions/runs?branch=main&event=push&status=success&per_page=1` and taking `head_sha` of the first result - the most recent successful `push` workflow run on the `main` branch. GitHub's API can lag slightly behind the webhook, so `catch-deploy` retries resolution up to 3 times with a 60-second pause before dropping the marker.
-
-### Why [`webhook`](https://github.com/adnanh/webhook) behind Caddy?
-
-[`webhook`](https://github.com/adnanh/webhook) has a NixOS module that lets me describe the accepted webhooks declaratively. Inside `catch`, the receiver is configured like this:
+[`Webhook`](https://github.com/adnanh/webhook) is a lightweight server that provides the functionality I needed for filtering incoming webhooks, and there is already a NixOS module that makes configuration simple:
 
 ```nix
 services.webhook = {
@@ -95,69 +104,122 @@ services.webhook = {
 };
 ```
 
-Caddy terminates TLS for `services.catch.caddy.domain`, forwards only `POST /` to `127.0.0.1:<port>/deploy` (everything else gets `404`), and the firewall opens ports `80` and `443`.
+With the configuration above, the server binds to `127.0.0.1:<port>` (with `8081` port by default) and serves the `hook` at `/deploy`.
 
-The `hook` definition requires six checks to pass, all combined with `and`:
+The `hook` definition requires all six checks to pass for an incoming webhook:
 
 1. `payload-hmac-sha256` - signature in `X-Hub-Signature-256` matches `WEBHOOK_SECRET`;
-2. `X-GitHub-Event` is `workflow_run`;
-3. `action` is `completed`;
-4. `workflow_run.conclusion` is `success`;
-5. `workflow_run.head_branch` is `main`;
-6. `workflow_run.head_sha` matches `^[0-9a-f]{40}$`.
+2. `X-GitHub-Event` - `workflow_run`;
+3. `action` - `completed`;
+4. `workflow_run.conclusion` - `success`;
+5. `workflow_run.head_branch` - `main`;
+6. `workflow_run.head_sha` - matches `^[0-9a-f]{40}$`.
 
 A request that fails any check gets `404`; a valid one gets `202` after queuing.
 
-The webhook process is isolated from the rest of the system: it runs as the unprivileged `catch` user.
+### Why [`caddy`](https://caddyserver.com/)?
 
-### Why a filesystem queue in `/run` with two directories?
+[`Webhook`](https://github.com/adnanh/webhook) is a plain-HTTP server, so for safety reasons the default setup exposes an HTTPS endpoint with a valid TLS certificate. For this role [`caddy`](https://caddyserver.com/) was chosen - a web server and reverse proxy with automatic HTTPS that obtains and renews certificates via Let's Encrypt, so no manual certificate maintenance is required:
 
-I wanted the queue to live on `tmpfs` so it disappears on reboot, and to be self-healing after a crash so an interrupted deploy is not silently lost. `systemd-tmpfiles-setup.service` creates runtime directory (default `/run/catch`) and two subdirectories:
+```nix
+services.caddy = lib.mkIf cfg.caddy.enable {
+  enable = true;
+  virtualHosts.${cfg.caddy.domain}.extraConfig = ''
+    @hook {
+      method POST
+      path /
+    }
+    handle @hook {
+      rewrite * /deploy
+      reverse_proxy 127.0.0.1:${toString cfg.port}
+    }
 
-- `/run/<runtimeDirName>` - Holds `catch.lock`, created on first use by the `catch-deploy.service` and shared with `catch-rebuild`. The `catch` user can traverse it to reach `pending`, but cannot create or unlink files here, so `webhook.service` cannot tamper with the lock;
-- `/run/<runtimeDirName>/pending` - The queue itself. `webhook.service` runs as `catch`, and this is the only host path it can write to (`ReadWritePaths = [ pendingDir ]`). `catch-deploy.path` watches this directory with `DirectoryNotEmpty`;
-- `/run/<runtimeDirName>/processing` - In-flight area for the `catch-deploy.service`. `take_pending` moves one marker here before starting a deploy, so at most one marker is in progress and the `catch` user cannot read or modify it.
+    handle {
+      respond 404
+    }
+  '';
+};
+```
 
-This split lets an unprivileged webhook receiver feed a root-only deployment pipeline without either side having write access to the other's state.
+In the configuration above, [`caddy`](https://caddyserver.com/) terminates TLS for `services.catch.caddy.domain`, accepts only `POST /`, rewrites the path to `/deploy`, reverse-proxies the request to the local `webhook` server at `127.0.0.1:<port>` and returns `404` for everything else.
 
-A marker is just an empty file whose name is the project name. `catch-trigger` validates `repository.full_name`, looks up the project in `projects.json`, creates a hidden temporary file `.<project>.tmp.$$`, and atomically moves it to `/run/<runtimeDirName>/pending/$project`. Queue readers skip hidden dotfiles, so an interrupted temporary file is harmless.
+In addition, the module opens ports `80` and `443` in the firewall if [`caddy`](https://caddyserver.com/) is enabled:
 
-`catch-deploy.path` starts `catch-deploy.service` when a marker appears in `pending`. On startup, the worker calls `recover_processing` to move any marker left in `processing` by an interrupted run back into `pending`, so a deploy is never silently lost.
+```nix
+networking.firewall.allowedTCPPorts = lib.mkIf cfg.caddy.enable [
+  80
+  443
+];
+```
 
-### Why a path unit and `flock`?
+If you want to use another reverse proxy (`nginx`, `Traefik`, `HAProxy`, ...), disable [`caddy`](https://caddyserver.com/) with `services.catch.caddy.enable = false;` and configure the equivalent settings manually in your server:
 
-`catch-deploy.service` is a `Type=oneshot` root unit that depends on `network-online.target`. It takes an exclusive lock at the very beginning:
+- Firewall rules for `80/443`;
+- Routing `POST /` to `http://127.0.0.1:<services.catch.port>/deploy` and responding `404` to other methods or paths;
+- Forwarding the request body and headers - especially `X-Hub-Signature-256`, `X-GitHub-Event` and `Content-Type: application/json` - unchanged, so webhook can verify the signature and trigger rules;
+- Passing the backend status codes through to GitHub (`202` on a valid webhook, `404` on a rule mismatch).
+
+### Why resolve the SHA from the GitHub API instead of trusting the payload?
+
+Webhook delivery order is not guaranteed. For example, if I deployed `workflow_run.head_sha` from the payload, a delayed webhook for an older successful run could overwrite a newer commit that was already deployed.
+
+So the webhook passes only `repository.full_name` to `catch-trigger`; the marker it writes to the queue carries no commit at all. The target SHA is resolved at deploy time by `catch-deploy` via `GET /repos/$repo/actions/runs?branch=main&event=push&status=success&per_page=1` and taking `head_sha` of the first result - the most recent successful `push` workflow run on the `main` branch.
+
+GitHub's API can lag slightly behind the webhook, so `catch-deploy` retries resolution up to `services.catch.retryAttempts` times (default `10`) with a `services.catch.retryDelaySeconds`-second pause (default `60`) before dropping the marker.
+
+### Why a filesystem queue in `/run`?
+
+To implement a queue shared by multiple processes - `catch-trigger`, which adds an input to the queue, and `catch-deploy`, which takes inputs from it - the simplest approach is a dedicated directory where each file represents a queue item.
+
+For convenience, I use two directories:
+
+- `pending/` - inputs that still need to be updated in the system configuration;
+- `processing/` - the single input currently being updated.
+
+To make sure unprocessed files do not survive an abrupt reboot, both directories live under `/run/<runtimeDirName>/` (default `/run/catch/`):
+
+- `/run/<runtimeDirName>/pending/`
+- `/run/<runtimeDirName>/processing/`
+
+The files are empty, and their names are the names of the inputs to update.
+
+The `catch-deploy.path` unit watches `pending/` and starts `catch-deploy.service` when a new file appears there; the service then moves the input being processed from `pending/` to `processing/`.
+
+### Why `flock`?
+
+It is important to prevent concurrent configuration updates: suppose inputs `A` and `B` are updated at the same time, only one of them will end up in `flake.lock` - whichever process finishes last will overwrite the result of the other.
+
+To avoid this, both scripts use an exclusive `flock` lock on `/run/<runtimeDirName>/catch.lock`. The lock is taken in the `catch-deploy` bash script and in `catch-rebuild` (described later):
 
 ```bash
+mkdir -p "$(dirname "$LOCK_FILE")"
 exec 9>"$LOCK_FILE"
 flock 9
 ```
 
-It then repeatedly calls `take_pending`, which moves one visible marker from `pending` to `processing`, updates and deploys that single project before taking the next one. When the service terminates, the path unit checks `DirectoryNotEmpty` again and starts the service again if markers remain.
-
-The `flock` is an extra safeguard: it guarantees serialization with `catch-rebuild`, the manual script, which takes the same lock on `/run/<runtimeDirName>/catch.lock`. A manual rebuild and an automatic deploy can never run concurrently.
-
 ### Why fail fast on a dirty `flake.lock`?
 
-Before each deploy, `catch-deploy` checks both staged and unstaged changes to `flake.lock`. A dirty `flake.lock` is a repository-wide problem: no project can be deployed until it is resolved, and retrying every incoming webhook would just fill the journal. So the worker clears visible markers from both `pending` and `processing` (`clear_queue`), logs the error, and exits with status `1`.
-
-For failures scoped to a single project, the worker restores `flake.lock` from `HEAD` with `git restore --source=HEAD --staged --worktree -- flake.lock`, drops that project's marker, and continues with the next marker in the queue. This applies both to a failed `nix flake lock` and to a failed `nixos-rebuild switch`. On success, `flake.lock` is committed (if it changed) using `services.catch.gitUserName` and `services.catch.gitUserEmail`, and the marker is removed.
+Before each input update, the repository containing `flake.nix` and `flake.lock` must be clean so the worker can safely commit `flake.lock` on success and restore it from HEAD on failure.
 
 ## Failure handling
 
-| Situation                                   | Behavior                                                           |
-|---------------------------------------------|--------------------------------------------------------------------|
-| Worker interrupted mid-deploy               | `recover_processing` returns the marker to `pending` on next start |
-| Dirty `flake.lock`                          | Clear `pending` and `processing`, log error, exit `1`              |
-| Unknown project in a marker                 | Log error, drop marker, continue                                   |
-| No valid SHA from the GitHub API            | Retry 3 times with a 60-second pause, drop marker, continue        |
-| `flake.lock` unchanged for the resolved SHA | Retry 3 times with a 60-second pause, drop marker, continue        |
-| `nix flake lock` fails                      | Restore `flake.lock` from `HEAD`, drop marker, continue            |
-| `nixos-rebuild switch` fails                | Restore `flake.lock` from `HEAD`, drop marker, continue            |
+![](./stop.png)
+
+| Situation                                   | Behavior                                                                                                              |
+|---------------------------------------------|-----------------------------------------------------------------------------------------------------------------------|
+| Worker interrupted mid-deploy               | `recover_processing` returns the marker to `pending/` on next start                                                    |
+| Dirty `flake.lock`                          | Clear `pending/` and `processing/`, log error, exit `1`                                                                 |
+| Unknown project in a marker                 | Log error, drop marker, continue                                                                                      |
+| No valid SHA from the GitHub API            | Retry up to `retryAttempts` times (default 10) with a `retryDelaySeconds` pause (default 60 s), drop marker, continue |
+| `flake.lock` unchanged for the resolved SHA | Retry up to `retryAttempts` times (default 10) with a `retryDelaySeconds` pause (default 60 s), drop marker, continue |
+| `nix flake lock` fails                      | Restore `flake.lock` from HEAD, drop marker, continue                                                               |
+| `nixos-rebuild switch` fails                | Restore `flake.lock` from HEAD, drop marker, continue                                                               |
 
 ## Manual rebuilds
 
-The module also installs `catch-rebuild` into `environment.systemPackages`. If invoked as a non-root user, it re-executes itself with `sudo`, and it takes the same `flock` as `catch-deploy`:
+![](./road_work.png)
+
+As described above in the section [why `flock`](#why-flock), configuration updates must be serialized with `flock`. Even with automatic delivery and deployment in place, there are situations that require updating the configuration manually. For this, the module installs the `catch-rebuild` bash script, which takes the same `flock` lock on the shared `$LOCK_FILE`:
 
 ```bash
 catch-rebuild                 # rebuild current configuration without updating flake.lock
@@ -165,4 +227,6 @@ catch-rebuild nixpkgs catch   # update selected root flake.nix inputs, then rebu
 catch-rebuild --help          # show usage
 ```
 
-With arguments, it checks that every name is a root input of `flake.lock` and that `flake.lock` is clean, runs `nix flake update <inputs...>`, rebuilds the system, and commits `flake.lock` if it changed. On failure it restores `flake.lock` from `HEAD`.
+This way, a manual rebuild cannot run concurrently with an automatic deploy, avoiding the race described earlier.
+
+On success, `flake.lock` is committed; on failure, it is automatically restored from HEAD.
