@@ -1,8 +1,8 @@
-# Design decisions behind `catch`
+# Design decisions behind [`catch`](https://github.com/mnmun/catch)
 
 ![](./handle_with_care.png)
 
-This is a note about the `catch` NixOS module, which automates delivery from GitHub and deployment of `flake.nix`-based projects on NixOS. The `catch` relies on **systemd** for process supervision, path-triggered queue activation, and runtime directory setup. It **will not work** on non-systemd systems or standalone Nix installations outside NixOS.
+This is a note about the [`catch`](https://github.com/mnmun/catch) NixOS module, which automates delivery from GitHub and deployment of `flake.nix`-based projects on NixOS. The [`catch`](https://github.com/mnmun/catch) relies on **systemd** for process supervision, path-triggered queue activation, and runtime directory setup. It **will not work** on non-systemd systems or standalone Nix installations outside NixOS.
 
 I hope this note will help you better understand the module design and, if necessary, change it to suit your needs.
 
@@ -54,7 +54,7 @@ GitHub sends a signed webhook after a successful workflow run on the `main` bran
 
 ### Inputs
 
-With this configuration, `catch` updates both itself and `link`:
+With this configuration, [`catch`](https://github.com/mnmun/catch) updates both itself and [`link`](https://github.com/mnmun/link):
 
 ```nix
 services.catch = {
