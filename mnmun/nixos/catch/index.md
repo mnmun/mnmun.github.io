@@ -218,14 +218,14 @@ Before each input update, the repository containing `flake.nix` and `flake.lock`
 
 ![](./road_work.png)
 
-As described above in the section [why `flock`](#why-flock), configuration updates must be serialized with `flock`. Even with automatic delivery and deployment in place, there are situations that require updating the configuration manually. For this, the module installs the `catch-rebuild` bash script, which takes the same `flock` lock on the shared `$LOCK_FILE`:
+As described above in the section [why `flock`](#why-flock), configuration updates must be serialized with `flock`. Even with automatic delivery and deployment in place, there are situations that require updating the configuration manually. For this, the module installs the `catch-rebuild` bash script, which takes the same `flock` lock on the shared `$LOCK_FILE`, so a manual rebuild cannot run concurrently with an automatic deploy:
 
 ```bash
-catch-rebuild                 # rebuild current configuration without updating flake.lock
+catch-rebuild                 # select root flake.nix inputs via cli tool, then rebuild
 catch-rebuild nixpkgs catch   # update selected root flake.nix inputs, then rebuild
 catch-rebuild --help          # show usage
 ```
 
-This way, a manual rebuild cannot run concurrently with an automatic deploy, avoiding the race described earlier.
+When the script `catch-rebuild` is used without arguments, it invokes the tool [`keek`](https://github.com/mnmun/keek), which allows you to select the specific `flake.nix` inputs you wish to update. If no inputs are selected, the system is rebuilt without updating `flake.lock`.
 
 On success, `flake.lock` is committed; on failure, it is automatically restored from HEAD.
