@@ -226,6 +226,6 @@ catch-rebuild nixpkgs catch   # update selected root flake.nix inputs, then rebu
 catch-rebuild --help          # show usage
 ```
 
-When the script `catch-rebuild` is used without arguments, it invokes the tool [`keek`](https://github.com/mnmun/keek), which allows you to select the specific `flake.nix` inputs you wish to update. If no inputs are selected, the system is rebuilt without updating `flake.lock`.
+When the `catch-rebuild` script is used without arguments, it invokes the tool [`keek`](https://github.com/mnmun/keek), which allows you to select the specific `flake.nix` inputs you wish to update. If no inputs are selected, the system is rebuilt without updating `flake.lock`.
 
 On success, `flake.lock` is committed; on failure, it is automatically restored from HEAD.
