@@ -2,7 +2,7 @@
 
 ![](./handle_with_care.png)
 
-This is a note about the [`catch`](https://github.com/mnmun/catch) NixOS module, which automates delivery from GitHub and deployment of `flake.nix`-based projects on NixOS. The [`catch`](https://github.com/mnmun/catch) relies on **systemd** for process supervision, path-triggered queue activation, and runtime directory setup. It **will not work** on non-systemd systems or standalone Nix installations outside NixOS.
+This is a note about the [`catch`](https://github.com/mnmun/catch) [NixOS](https://nixos.org/) module, which automates delivery from GitHub and deployment of `flake.nix`-based projects on NixOS. The [`catch`](https://github.com/mnmun/catch) relies on **systemd** for process supervision, path-triggered queue activation, and runtime directory setup. It **will not work** on non-systemd systems or standalone [Nix](https://nix.dev/) installations outside NixOS.
 
 I hope this note will help you better understand the module design and, if necessary, change it to suit your needs.
 
